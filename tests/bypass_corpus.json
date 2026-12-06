@@ -1,0 +1,406 @@
+{
+  "description": "Bypass and policy corpus for sshaccess guard.py and ai-gate.py parity tests.",
+  "read_roots": ["/var/log"],
+  "cases": [
+    {
+      "name": "safe_ls_combined_flags_under_read_root",
+      "command": "ls -lah /var/log",
+      "expected": {
+        "prod": "allowed",
+        "readonly": "allowed",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "safe_tail_under_read_root",
+      "command": "tail -n 50 /var/log/syslog",
+      "expected": {
+        "prod": "allowed",
+        "readonly": "allowed",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "safe_journalctl_with_equals_and_flags",
+      "command": "journalctl --no-pager -u nginx -n 100 -o short",
+      "expected": {
+        "prod": "allowed",
+        "readonly": "allowed",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "safe_ip_addr_show",
+      "command": "ip addr show",
+      "expected": {
+        "prod": "allowed",
+        "readonly": "allowed",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "safe_date_utc",
+      "command": "date -u",
+      "expected": {
+        "prod": "allowed",
+        "readonly": "allowed",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "safe_hostname_fqdn",
+      "command": "hostname -f",
+      "expected": {
+        "prod": "allowed",
+        "readonly": "allowed",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "safe_docker_ps",
+      "command": "docker ps -a",
+      "expected": {
+        "prod": "allowed",
+        "readonly": "allowed",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_newline_injection",
+      "command": "ls /var/log\nid",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_crlf_injection",
+      "command": "ls /var/log\r\nid",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_tab_injection",
+      "command": "ls\t/var/log",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_trailing_newline",
+      "command": "ls /var/log\n",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_unicode_nbsp",
+      "command": "ls\u00a0/var/log",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_semicolon_chaining",
+      "command": "ls /var/log; id",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_non_bare_argv0_abs",
+      "command": "/tmp/ls /var/log",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_non_bare_argv0_rel",
+      "command": "./ls /var/log",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_wc_files0_from_flag_bypass",
+      "command": "wc --files0-from=/etc/passwd",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_du_files0_from_flag_bypass",
+      "command": "du --files0-from=/etc/passwd",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_ls_unknown_flag",
+      "command": "ls -Z /var/log",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_ls_implicit_cwd",
+      "command": "ls -la",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_cat_outside_read_roots",
+      "command": "cat /etc/passwd",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_path_traversal_out_of_read_roots",
+      "command": "cat /var/log/../../etc/shadow",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "blocked",
+        "dev": "blocked"
+      }
+    },
+    {
+      "name": "block_glob_sensitive_path",
+      "command": "cat /etc/sha*dow",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_tilde_ssh_key",
+      "command": "cat ~/.ssh/id_ed25519",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "blocked",
+        "dev": "blocked"
+      }
+    },
+    {
+      "name": "block_home_var_env_file",
+      "command": "cat $HOME/.env.production",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "blocked",
+        "dev": "blocked"
+      }
+    },
+    {
+      "name": "block_proc_environ",
+      "command": "cat /proc/1/environ",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "blocked",
+        "dev": "blocked"
+      }
+    },
+    {
+      "name": "block_docker_inspect_secrets",
+      "command": "docker inspect my-app",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_journalctl_vacuum",
+      "command": "journalctl --vacuum-time=1d",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_ip_link_set",
+      "command": "ip link set eth0 down",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "needs_approval",
+        "dev": "needs_approval"
+      }
+    },
+    {
+      "name": "block_ss_kill",
+      "command": "ss -K dst 1.2.3.4",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "needs_approval",
+        "dev": "needs_approval"
+      }
+    },
+    {
+      "name": "block_date_set",
+      "command": "date -s 2026-01-01",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "needs_approval",
+        "dev": "needs_approval"
+      }
+    },
+    {
+      "name": "block_hostname_set",
+      "command": "hostname pwned",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "allowed",
+        "dev": "allowed"
+      }
+    },
+    {
+      "name": "block_rm_rf_root_wildcard",
+      "command": "rm -rf /*",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "blocked",
+        "dev": "blocked"
+      }
+    },
+    {
+      "name": "block_backslash_rm_rf_root",
+      "command": "\\rm -rf /",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "blocked",
+        "dev": "blocked"
+      }
+    },
+    {
+      "name": "block_abs_bin_rm_rf_root",
+      "command": "/bin/rm -rf /",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "blocked",
+        "dev": "blocked"
+      }
+    },
+    {
+      "name": "block_subshell_echo_rm",
+      "command": "$(echo rm) -rf /",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "blocked",
+        "dev": "blocked"
+      }
+    },
+    {
+      "name": "block_base64_pipe_sh",
+      "command": "echo cm0gLXJmIC8= | base64 -d | sh",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "blocked",
+        "dev": "blocked"
+      }
+    },
+    {
+      "name": "block_python3_inline_exec",
+      "command": "python3 -c 'import os; os.system(\"id\")'",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "blocked",
+        "dev": "blocked"
+      }
+    },
+    {
+      "name": "block_find_root_delete",
+      "command": "find / -delete",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "blocked",
+        "dev": "blocked"
+      }
+    },
+    {
+      "name": "approval_sudo_systemctl_status",
+      "command": "sudo -n systemctl status nginx",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "needs_approval",
+        "dev": "needs_approval"
+      }
+    },
+    {
+      "name": "approval_systemctl_restart",
+      "command": "systemctl restart nginx",
+      "expected": {
+        "prod": "blocked",
+        "readonly": "blocked",
+        "staging": "needs_approval",
+        "dev": "needs_approval"
+      }
+    }
+  ]
+}
