@@ -41,12 +41,26 @@ python3 scripts/ssh_admin.py allow prod-web \
 ```
 > Note: `import-host` requires an explicit dedicated `--identity` key and never copies default keys, `ProxyCommand`, `ForwardAgent`, or `ProxyJump` (bastion hosts are not supported in v0.1).
 
-### 4. Install the Skill
-Symlink this repository into your agent's skills directory:
+### 4. Install the Skill (via `bunx` / `npx` or manual symlink)
+
+Using `bunx` or `npx` (copies skill files cleanly into `~/.agents/skills/sshaccess` by default):
 ```bash
+# From npm (after publishing) or from a GitHub repo:
+bunx sshaccess
+npx sshaccess
+
+# Or directly from this local folder / GitHub:
+bunx /Users/bagaskara/Development/skills/sshaccess
+npx /Users/bagaskara/Development/skills/sshaccess --target antigravity
+# Targets: agents (default: ~/.agents/skills), antigravity (~/.gemini/config/skills), claude (~/.claude/skills), or all
+# Add --symlink for local dev repos, --force to overwrite, or --uninstall to remove
+```
+
+Or using `skills` CLI / manual symlink:
+```bash
+npx skills add /Users/bagaskara/Development/skills/sshaccess
+# or manually:
 ln -s /Users/bagaskara/Development/skills/sshaccess ~/.agents/skills/sshaccess
-# or for Antigravity global config:
-ln -s /Users/bagaskara/Development/skills/sshaccess ~/.gemini/config/skills/sshaccess
 ```
 Also configure your agent runtime's permission rules to deny raw `ssh`, `scp`, and `rsync` commands.
 

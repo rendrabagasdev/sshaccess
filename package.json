@@ -1,0 +1,28 @@
+{
+  "name": "sshaccess",
+  "version": "0.1.0",
+  "description": "Hardened, zero-dependency SSH skill for AI agents with signed policies, WYSIWYS approvals, secret redaction, and server-side ai-gate.",
+  "type": "module",
+  "bin": {
+    "sshaccess": "./bin/install.mjs"
+  },
+  "files": [
+    "SKILL.md",
+    "README.md",
+    "bin/",
+    "scripts/",
+    "references/"
+  ],
+  "keywords": [
+    "ai-agent",
+    "skill",
+    "ssh",
+    "security",
+    "antigravity",
+    "devops"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
