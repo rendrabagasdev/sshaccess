@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 /**
  * Zero-dependency interactive installer for `sshaccess` (like `laravel new`).
+ * Supports installing on:
+ *   1. Local AI Agent (Antigravity / Agents / Claude)
+ *   2. Remote Server (`ai-gate` forced-command hardening)
  * Works via `bunx`, `npx`, `bun`, or `node`.
  */
 
@@ -44,26 +47,32 @@ function printHelp() {
   console.log(`sshaccess v0.1.0 — Interactive AI Agent SSH Skill Installer
 
 Usage:
-  bunx sshaccess                  # Interactive setup wizard
-  npx sshaccess                   # Interactive setup wizard
+  bunx sshaccess                  # Interactive setup wizard (Local Agent or Server)
+  npx sshaccess                   # Interactive setup wizard (Local Agent or Server)
   bunx sshaccess [options]        # Non-interactive / scripted mode
 
 Options:
-  --target <name>   Install target: agents, antigravity, claude, or all
-  --dir <path>      Install into a custom skills parent directory
-  --symlink         Symlink instead of copying
-  --copy            Copy skill files (default)
+  --role <role>     Setup role: local (default) or server
+  --target <name>   Local target: agents, antigravity, claude, or all
+  --dir <path>      Local install into a custom skills parent directory
+  --symlink         Symlink instead of copying (local)
+  --copy            Copy skill files (default, local)
+  --read-roots <p>  Comma-separated read_roots for server policy.json (default: /var/log)
+  --out <dir>       Output directory for server bundle (default: ./ai-gate-bundle)
   --force, -y       Overwrite existing installation without prompting
-  --uninstall       Remove installed skill from target(s)
+  --uninstall       Remove installed local skill from target(s)
   -h, --help        Show this help message
 `);
 }
 
 function parseArgs(argv) {
   const opts = {
+    role: null,
     target: null,
     dir: null,
     mode: null,
+    readRoots: "/var/log",
+    outDir: null,
     force: false,
     uninstall: false,
     help: false,
@@ -85,6 +94,12 @@ function parseArgs(argv) {
     } else if (arg === "--copy") {
       opts.mode = "copy";
       opts.hasExplicitFlags = true;
+    } else if (arg === "--role" && i + 1 < argv.length) {
+      opts.role = argv[++i];
+      opts.hasExplicitFlags = true;
+    } else if (arg.startsWith("--role=")) {
+      opts.role = arg.split("=", 2)[1];
+      opts.hasExplicitFlags = true;
     } else if (arg === "--target" && i + 1 < argv.length) {
       opts.target = argv[++i];
       opts.hasExplicitFlags = true;
@@ -96,6 +111,18 @@ function parseArgs(argv) {
       opts.hasExplicitFlags = true;
     } else if (arg.startsWith("--dir=")) {
       opts.dir = path.resolve(arg.split("=", 2)[1]);
+      opts.hasExplicitFlags = true;
+    } else if (arg === "--read-roots" && i + 1 < argv.length) {
+      opts.readRoots = argv[++i];
+      opts.hasExplicitFlags = true;
+    } else if (arg.startsWith("--read-roots=")) {
+      opts.readRoots = arg.split("=", 2)[1];
+      opts.hasExplicitFlags = true;
+    } else if (arg === "--out" && i + 1 < argv.length) {
+      opts.outDir = path.resolve(argv[++i]);
+      opts.hasExplicitFlags = true;
+    } else if (arg.startsWith("--out=")) {
+      opts.outDir = path.resolve(arg.split("=", 2)[1]);
       opts.hasExplicitFlags = true;
     } else {
       console.error(`${C.red}Unknown argument: ${arg}${C.reset}`);
@@ -126,7 +153,6 @@ async function askConfirm(question, defaultYes = false) {
 function askSelect(question, choices, defaultIdx = 0) {
   return new Promise((resolve) => {
     if (!process.stdin.isTTY || typeof process.stdin.setRawMode !== "function") {
-      // Fallback numbered prompt
       console.log(`\n${C.cyan}?${C.reset} ${C.bold}${question}${C.reset}`);
       choices.forEach((c, i) => {
         console.log(`  ${i + 1}) ${c.label}`);
@@ -263,35 +289,101 @@ function runAdminStep(adminScript, args) {
   return res.status === 0;
 }
 
-async function main() {
-  const opts = parseArgs(process.argv.slice(2));
-  if (opts.help) {
-    printHelp();
-    return;
-  }
+async function runServerSetup(opts, interactive) {
+  let readRoots = opts.readRoots || "/var/log";
+  let outDir = opts.outDir || path.resolve(process.cwd(), "ai-gate-bundle");
+  let pubKey = "";
+  let timeout = "30";
+  let maxBytes = "16384";
 
-  const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY && !opts.hasExplicitFlags);
   if (interactive) {
-    printBanner();
+    readRoots = await askText("Allowed read_roots on server (comma-separated)", readRoots);
+    timeout = await askText("Server command timeout (seconds)", timeout);
+    maxBytes = await askText("Max output bytes per command", maxBytes);
+    pubKey = await askText("Public key for ai-ops (optional, e.g. ssh-ed25519 AAAA...)", "");
+    outDir = path.resolve(await askText("Where to write server bundle?", outDir));
   }
 
-  // Handle uninstall
-  if (opts.uninstall) {
-    const dests = resolveDestinations(opts.target || "agents", opts.dir);
-    for (const dest of dests) {
-      if (fs.existsSync(dest) || fs.lstatSync(dest, { throwIfNoEntry: false })) {
-        fs.rmSync(dest, { recursive: true, force: true });
-        console.log(`${C.green}✓${C.reset} Removed: ${dest}`);
-      } else {
-        console.log(`${C.dim}• Not installed: ${dest}${C.reset}`);
-      }
+  fs.mkdirSync(outDir, { recursive: true });
+  const gateSrc = path.join(PKG_ROOT, "references", "ai-gate.py");
+  const gateDst = path.join(outDir, "ai-gate.py");
+  fs.copyFileSync(gateSrc, gateDst);
+  fs.chmodSync(gateDst, 0o755);
+
+  const adminSrc = path.join(PKG_ROOT, "scripts", "ssh_admin.py");
+  const policyDst = path.join(outDir, "policy.json");
+  const exp = spawnSync(
+    "python3",
+    [
+      adminSrc,
+      "export-gate-policy",
+      "--read-roots",
+      readRoots,
+      "--timeout",
+      timeout,
+      "--max-bytes",
+      maxBytes,
+      "--out",
+      policyDst,
+    ],
+    { stdio: "inherit" }
+  );
+  if (exp.status !== 0) {
+    console.error(`${C.red}Failed to export policy.json${C.reset}`);
+    process.exit(1);
+  }
+
+  const authLine = pubKey
+    ? `command="/usr/local/bin/ai-gate",restrict ${pubKey}`
+    : `command="/usr/local/bin/ai-gate",restrict <PASTE_AI_OPS_PUBLIC_KEY_HERE>`;
+
+  const setupSh = `#!/usr/bin/env bash
+set -euo pipefail
+# Run as root (or with sudo) on the target Linux VPS/server:
+
+id -u ai-ops >/dev/null 2>&1 || useradd --system --create-home --shell /bin/bash ai-ops
+usermod -aG adm,systemd-journal ai-ops 2>/dev/null || true
+
+install -o root -g root -m 0755 "${gateDst}" /usr/local/bin/ai-gate
+install -d -o root -g root -m 0755 /etc/ai-gate
+install -o root -g root -m 0644 "${policyDst}" /etc/ai-gate/policy.json
+
+install -d -o root -g root -m 0755 /etc/ssh/authorized_keys
+printf '%s\\n' '${authLine}' > /etc/ssh/authorized_keys/ai-ops
+chown root:root /etc/ssh/authorized_keys/ai-ops
+chmod 0644 /etc/ssh/authorized_keys/ai-ops
+
+echo "Done! Ensure /etc/ssh/sshd_config has: AuthorizedKeysFile /etc/ssh/authorized_keys/%u"
+echo "Then reload sshd: sudo sshd -t && sudo systemctl reload sshd"
+`;
+  const scriptDst = path.join(outDir, "install-server.sh");
+  fs.writeFileSync(scriptDst, setupSh, "utf-8");
+  fs.chmodSync(scriptDst, 0o755);
+
+  console.log(`\n${C.green}✓${C.reset} Server bundle created in: ${C.bold}${outDir}${C.reset}`);
+  console.log(`  - ${gateDst}`);
+  console.log(`  - ${policyDst}`);
+  console.log(`  - ${scriptDst}`);
+
+  if (interactive && os.platform() === "linux") {
+    const applyNow = await askConfirm("Run sudo bash install-server.sh on this server now?", false);
+    if (applyNow) {
+      spawnSync("sudo", ["bash", scriptDst], { stdio: "inherit" });
+      return;
     }
-    return;
   }
 
-  checkPrereqs();
+  console.log(`
+Next steps:
+  ${C.dim}# If you are on your local Mac, copy the bundle to your VPS first:${C.reset}
+  scp -r "${outDir}" <your-user>@<vps-ip>:~/ai-gate-bundle
 
-  // Determine target & mode (interactive wizard if TTY and no explicit flags)
+  ${C.dim}# On the VPS, run as root:${C.reset}
+  sudo bash ~/ai-gate-bundle/install-server.sh
+`);
+}
+
+async function runLocalSetup(opts, interactive) {
   let target = opts.target || "agents";
   let customDir = opts.dir;
   let mode = opts.mode || "copy";
@@ -348,7 +440,6 @@ async function main() {
   const adminScript = path.join(primary, "scripts", "ssh_admin.py");
   const ctlScript = path.join(primary, "scripts", "ssh_ctl.py");
 
-  // Optional Laravel-style guided onboarding right inside the installer
   if (interactive) {
     console.log("");
     const wantInit = await askConfirm("Initialize your approver signing key now? (recommended)", true);
@@ -398,6 +489,56 @@ ${C.green}${C.bold}Setup complete!${C.reset} Quick reference:
   ${C.dim}# Manage hosts & approvals (human terminal)${C.reset}
   python3 "${adminScript}" --help
 `);
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.help) {
+    printHelp();
+    return;
+  }
+
+  const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY && !opts.hasExplicitFlags);
+  if (interactive) {
+    printBanner();
+  }
+
+  if (opts.uninstall) {
+    const dests = resolveDestinations(opts.target || "agents", opts.dir);
+    for (const dest of dests) {
+      if (fs.existsSync(dest) || fs.lstatSync(dest, { throwIfNoEntry: false })) {
+        fs.rmSync(dest, { recursive: true, force: true });
+        console.log(`${C.green}✓${C.reset} Removed: ${dest}`);
+      } else {
+        console.log(`${C.dim}• Not installed: ${dest}${C.reset}`);
+      }
+    }
+    return;
+  }
+
+  checkPrereqs();
+
+  let role = opts.role || "local";
+  if (interactive) {
+    role = await askSelect("Where are you setting up sshaccess?", [
+      { value: "local", label: "Local AI Agent (Mac / Workstation)", hint: "Install skill + configure hosts & approver key" },
+      { value: "server", label: "Remote Server / VPS (ai-gate)", hint: "Generate/install forced-command gate & ai-ops user" },
+      { value: "both", label: "Both (Local AI Agent + Server Bundle)", hint: "Install skill locally AND generate VPS ai-gate bundle" },
+    ]);
+  }
+
+  if (role === "server") {
+    await runServerSetup(opts, interactive);
+  } else if (role === "both") {
+    await runLocalSetup(opts, interactive);
+    console.log(`\n${C.cyan}${C.bold}--- Server (ai-gate) Bundle ---${C.reset}`);
+    await runServerSetup(opts, interactive);
+  } else if (role === "local") {
+    await runLocalSetup(opts, interactive);
+  } else {
+    console.error(`${C.red}Invalid --role '${role}'. Expected: local, server, or both.${C.reset}`);
+    process.exit(1);
+  }
 }
 
 main().catch((err) => {
