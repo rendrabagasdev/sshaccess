@@ -1,10 +1,10 @@
 {
   "name": "@bgzrendra/sshaccess",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Hardened, zero-dependency SSH skill for AI agents with signed policies, WYSIWYS approvals, secret redaction, and server-side ai-gate.",
   "type": "module",
   "bin": {
-    "sshaccess": "./bin/install.mjs"
+    "sshaccess": "bin/install.mjs"
   },
   "files": [
     "SKILL.md",
